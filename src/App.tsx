@@ -2,6 +2,7 @@ import { useState } from 'react';
 import './App.css'
 import { Player } from './Player'
 import Form from 'react-bootstrap/Form';
+import { PlayerSVG } from './PlayerSVG';
 
 function App() {
   const [cubeScale, setCubeScale] = useState<number>(1);
@@ -12,7 +13,7 @@ function App() {
         <Form.Range onChange={(event:React.ChangeEvent<HTMLInputElement>)=> setCubeScale(event.target.valueAsNumber)}></Form.Range>
       </div>
       
-      <Player cubeScale={cubeScale}/>
+      <PlayerSVG cubeScale={cubeScale}/>
     </>
   )
 }
