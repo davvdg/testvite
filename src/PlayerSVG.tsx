@@ -17,12 +17,32 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
     const cubeScaleRef=useRef<number>(cubeScale/10);
     const noteMixersRef =useRef(new Map<string, {mixer: THREE.AnimationMixer, action: THREE.AnimationAction}>());
     
+    const noteBgIdleColor = new THREE.Color(0x505050);
+    const noteBgActiveColor = new THREE.Color(1,0,0);
+    const panBgColor = new THREE.Color(0,0,0);
+
+    const noteOutlineIdleColor = new THREE.Color(1,0,0);
+    const noteOutlineActiveColor = new THREE.Color(1,1,1);
+
     const lineWidthTrack = new THREE.NumberKeyframeTrack(
-    ".material.linewidth",
-        [0,.3   ],
-        [20,4]
+    "outline.material.linewidth",
+        [0,.2   ],
+        [10,2]
     );
-    const clip = new THREE.AnimationClip("hit", -1, [lineWidthTrack]);
+
+    const lineColorTrack = new THREE.ColorKeyframeTrack(
+    "outline.material.color",
+        [0,.2   ],
+        [...noteOutlineActiveColor, ...noteOutlineIdleColor],
+        THREE.InterpolateDiscrete
+    );
+
+    const fillColorTrack = new THREE.ColorKeyframeTrack(
+    "fill.material.color",
+        [0,.5   ],
+        [...noteBgActiveColor, ...noteBgIdleColor]
+    , THREE.InterpolateSmooth);
+    const clip = new THREE.AnimationClip("hit", -1, [lineWidthTrack, lineColorTrack, fillColorTrack]);
 
     const playAnimation = () => {
         const num= Math.floor(Math.random() *noteMixersRef.current.size);        
@@ -37,9 +57,9 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
         const scene = new THREE.Scene();
         scene.background = new THREE.Color("skyblue");
         
-        const renderer = new THREE.WebGLRenderer();
-        const camera = new THREE.PerspectiveCamera( 75, window.innerWidth / window.innerHeight, 0.1, 1000 );
-        renderer.setSize( window.innerWidth, window.innerHeight );        
+        const renderer = new THREE.WebGLRenderer({antialias: true});
+        const camera = new THREE.PerspectiveCamera( 75, (threeContainerRef.current?.clientWidth || 1 ) / (threeContainerRef.current?.clientHeight || 1), 0.1, 1000 );
+        renderer.setSize( threeContainerRef.current?.clientWidth || 1, threeContainerRef.current?.clientHeight || 1 );        
         console.log(`added dom element ${renderer.domElement}`)
         threeContainerRef.current?.appendChild(renderer.domElement)
         
@@ -52,7 +72,7 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
 
         const clock = new THREE.Clock();
 
-        svgLoader.load("cellos-3-opt.svg", (data)=>{
+        svgLoader.load("cellos-3-opt.svg", (data) => {
 
             const paths = data.paths;
             console.log(data);
@@ -67,37 +87,47 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
             paths.forEach(path => {
                 const id = path.userData?.node.id.split("-")[0] || 'unk';                
                 const nodeIsPath = path.userData?.node.nodeName === "path";
+                const noteElement = new THREE.Group();
 
-                for (let j = 0; j < path.subPaths.length; j++) {
-                    const subPath = path.subPaths[j];
-                    const points = subPath.getPoints(64);
-                    const vertices = [];
-                    const lmaterial  = new LineMaterial({
-                        color: 0xff0000,
-                        linewidth: 4, // fractional width in world units
-                    });
-                    lmaterial.resolution.set(window.innerWidth, window.innerHeight);
+                const shapes = SVGLoader.createShapes(path);
+                const lines: THREE.Object3D[] = []
+                const shapeMaterial = new THREE.MeshBasicMaterial({
+                    color: nodeIsPath ? noteBgIdleColor : panBgColor,
+                    side: THREE.DoubleSide,
+                    depthWrite: false,
+                });
 
-                    for (let k = 0; k < points.length - 1; k++) {
-                        vertices.push(points[k].x, -points[k].y, 0);
-                        vertices.push(points[k + 1].x, -points[k + 1].y, 0);
+                const lineMaterial  = new LineMaterial({
+                        color: noteOutlineIdleColor,
+                        linewidth: 2, // fractional width in world units
+                });
+
+                shapes.forEach((shape)=>{
+                    const rShape = new THREE.Shape(shape.getPoints(64).map(p => {p.y *= -1; return p }));
+                    const shapeGeometry = new THREE.ShapeGeometry(rShape);
+                    const shapeMesh = new THREE.Mesh(shapeGeometry, shapeMaterial);
+                    shapeMesh.name = "fill"
+                    noteElement.add(shapeMesh);
+                    
+                    if (nodeIsPath && id !== "unk") {      
+
+                        const lineGeometry = new LineGeometry();      
+                        lineGeometry.setPositions(rShape.getPoints().flatMap(p=> ([p.x, p.y, 0])));
+                        const lineMesh = new Line2(lineGeometry, lineMaterial);
+                        lineMesh.name = "outline"
+                        lines.push(lineMesh);
+                        noteElement.add(lineMesh);
                     }
-                    const geometry = new LineGeometry();      
-                    geometry.setPositions(vertices);
-                    geometry.computeBoundingSphere();
+                })
 
-                    const line = new Line2(geometry, lmaterial);
-
-                    if (nodeIsPath && id !== "unk") {                                                
-                        const mixer = new THREE.AnimationMixer(line);
-                        const action = mixer.clipAction(clip);
-                        action.setLoop(THREE.LoopOnce, 1);
-                        noteMixersRef.current.set(id, {mixer, action});
-                    }                   
-
-                    group.add(line);
+                if (nodeIsPath && id !== "unk") {      
+                    const mixer = new THREE.AnimationMixer(noteElement);
+                    const action = mixer.clipAction(clip);
+                    action.setLoop(THREE.LoopOnce, 1);
+                    noteMixersRef.current.set(id, {mixer, action});
                 }
-            });
+                group.add(noteElement);
+            }); 
         })
 
         camera.position.z = 5;
@@ -122,5 +152,5 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
         }        
     },[])
 
-    return <div ref={threeContainerRef}><Button onClick={playAnimation}>Play</Button></div>
+    return <div ref={threeContainerRef} style={{ width: "100%", height: "100%" }}><Button onClick={playAnimation}>Play</Button></div>
 }
