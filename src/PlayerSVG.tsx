@@ -1,4 +1,5 @@
 import { useEffect, useRef, type FC } from "react";
+import { Button } from "react-bootstrap";
 import * as THREE from "three";
 import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
 export type PlayerProps = {
@@ -9,6 +10,22 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
 
     const threeContainerRef=useRef<HTMLDivElement>(null);
     const cubeScaleRef=useRef<number>(cubeScale/10);
+    const noteMixersRef =useRef(new Map<string, {mixer: THREE.AnimationMixer, action: THREE.AnimationAction}>());
+    
+    const lineWidthTrack = new THREE.NumberKeyframeTrack(
+    ".material.linewidth",
+        [0,.5],
+        [10,4]
+    );
+    const clip = new THREE.AnimationClip("hit", -1, [lineWidthTrack]);
+
+    const playAnimation = () => {
+        console.log(noteMixersRef.current);
+        [...noteMixersRef.current.values()].forEach(({action}) => {
+            action.reset();
+            action.play()
+        })
+    }
 
     useEffect(()=>{cubeScaleRef.current = cubeScale/10}, [cubeScale])
 
@@ -34,7 +51,13 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
         if (!scene.getObjectByName("inst"))
             scene.add( group);
         const svgLoader = new SVGLoader();
-           
+
+        const mixer = new THREE.AnimationMixer(cube);
+
+
+
+        const clock = new THREE.Clock();
+
         svgLoader.load("cellos-3-opt.svg", (data)=>{
             const nodeLookup = new Map(data.paths.filter(({userData})=>userData?.node.nodeName === "path").map((obj)=> [obj.userData?.node.id.split("-")[0] || "ukn", obj]));            
             //const paths = [...nodeLookup].map(([_,b])=>b);
@@ -48,9 +71,9 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
             group.scale.y *= -1; // flip Y for SVG coords
             group.scale.multiplyScalar(0.01); 
 
-            for (let i = 0; i < paths.length; i++) {
-                const path = paths[i];
-
+            paths.forEach(path => {
+                const id = path.userData?.node.id.split("-")[0] || 'unk';                
+                const nodeIsPath = path.userData?.node.nodeName === "path";
                 const lmaterial = new THREE.LineBasicMaterial({
                     color: 0xff0000,
                     linewidth: 3,
@@ -67,11 +90,18 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
                     }
                     const geometry = new THREE.BufferGeometry();
                     geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
-
                     const line = new THREE.LineSegments(geometry, lmaterial);
+
+                    if (nodeIsPath && id !== "unk") {                                                
+                        const mixer = new THREE.AnimationMixer(line);
+                        const action = mixer.clipAction(clip);
+                        action.setLoop(THREE.LoopOnce, 1);
+                        noteMixersRef.current.set(id, {mixer, action});
+                    }                   
+
                     group.add(line);
                 }
-            }
+            });
         })
 
         camera.position.z = 5;
@@ -81,6 +111,10 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
             cube.scale.x = cubeScaleRef.current;
             cube.scale.y = cubeScaleRef.current;
             cube.scale.z = cubeScaleRef.current;
+            const delta = clock.getDelta();
+            [...noteMixersRef.current.values()].forEach(({mixer}) => {       
+                mixer.update(delta);                
+            })
             renderer.render(scene, camera);
         }
 
@@ -98,5 +132,5 @@ export const PlayerSVG: FC<PlayerProps> = ({cubeScale}) => {
         }        
     },[])
 
-    return <div ref={threeContainerRef}></div>
+    return <div ref={threeContainerRef}><Button onClick={playAnimation}>Play</Button></div>
 }
